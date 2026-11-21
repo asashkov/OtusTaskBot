@@ -2,6 +2,9 @@
 using OtusTaskBot.Infrastructure.DataAccess;
 using OtusTaskBot.TelegramBot;
 using Otus.ToDoList.ConsoleBot;
+using Telegram.Bot;
+using Telegram.Bot.Polling;
+using Telegram.Bot.Types.Enums;
 
 namespace OtusTaskBot;
 
@@ -19,6 +22,9 @@ public class Program
     {
         try
         {
+            string token = Environment.GetEnvironmentVariable("OTUS_TG_BOT_TOKEN", EnvironmentVariableTarget.User)!;
+            ITelegramBotClient botClient = new TelegramBotClient(token);
+
             if (!_initialized)
             {
                 Console.WriteLine("Введите максимально допустимое количество задач: ");
@@ -31,9 +37,6 @@ public class Program
 
                 _initialized = true;
             }
-
-            Console.WriteLine("Для взаимодействия доступны команды: /help, /info");
-            Console.WriteLine();
 
             var baseDir = @"C:\temp\otus";
 
@@ -56,10 +59,39 @@ public class Program
             var toDoRepository = new FileToDoRepository(baseDir, itemIndexFilePath);
             var toDoService = new ToDoService(toDoRepository, _maxTasksCount, _maxTaskLength);
             var toDoReportService = new ToDoReportService(toDoRepository);
-            var handler = new UpdateHandler(userService, toDoService, toDoReportService);
-            var botClient = new ConsoleBotClient();
-            
-            botClient.StartReceiving(handler, cts.Token);
+            var updateHandler = new UpdateHandler(userService, toDoService, toDoReportService);
+            var receiverOptions = new ReceiverOptions
+            {
+                AllowedUpdates = [UpdateType.Message],
+                DropPendingUpdates = true
+            };
+
+            botClient.StartReceiving(updateHandler, receiverOptions, cts.Token);
+
+            Console.WriteLine();
+            Console.WriteLine("Нажмите 'A' для выхода");
+
+            if (Console.ReadKey().Key.Equals(ConsoleKey.A))
+            {
+                Console.CancelKeyPress += (sender, eventArgs) =>
+                {
+                    eventArgs.Cancel = true;
+                    cts.Cancel();
+                };
+
+                Console.WriteLine();
+                Console.WriteLine("Завершение работы бота...");
+                return;
+            }
+            else
+            {
+                var me = await botClient.GetMe();
+
+                Console.WriteLine();
+                Console.WriteLine($"Бот запущен: @{me.Username}");
+                Console.WriteLine("Для взаимодействия доступны команды: /help, /info");
+            }
+
             await Task.Delay(Timeout.Infinite, cts.Token);
         }
         catch (Exception e)
