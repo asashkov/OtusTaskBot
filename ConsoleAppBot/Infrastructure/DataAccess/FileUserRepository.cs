@@ -9,6 +9,10 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
     private readonly string? _baseDir = baseDir;
     private readonly string? _indexFilePath = indexFilePath;
 
+    private readonly string? _baseDir = null;
+
+    private readonly string? _indexFilePath = null;
+
     private const string FileExtension = ".json";
 
     private readonly JsonSerializerOptions _options = new()
@@ -17,8 +21,16 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
         PropertyNameCaseInsensitive = true
     };
 
+        _indexFilePath = Path.Combine(_baseDir, IndexFile);
+
+        if (!File.Exists(_indexFilePath))
+            File.Create(_indexFilePath);
+    }
+
     public async Task<ToDoUser?> GetUser(Guid userId, CancellationToken ct)
     {
+        ToDoUser? toDoUser = null;
+
         try
         {
             await using var index = new FileStream(
@@ -41,10 +53,10 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
             if (indexData.Count == 0)
                 return null;
 
-            foreach (var key in indexData.Keys)
-            {
-                if (key.Equals(userId))
+                foreach (var key in indexData.Keys)
                 {
+                if (key.Equals(userId))
+                    {
                     await using var fileStream = new FileStream(
                         Path.Combine(_baseDir!, $"{key}{FileExtension}"),
                         FileMode.Open,
@@ -53,6 +65,7 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
                     );
 
                     return await JsonSerializer.DeserializeAsync<ToDoUser>(fileStream, _options, ct);
+                    }
                 }
             }
         }
@@ -70,6 +83,8 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
 
     public async Task<ToDoUser?> GetUserByTelegramUserId(long telegramUserId, CancellationToken ct)
     {
+        ToDoUser? toDoUser = null;
+
         try
         {
             await using var index = new FileStream(
@@ -93,9 +108,9 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
                 return null;
             
             foreach (var (key, value) in indexData)
-            {
+                    {
                 if (value!.Equals(telegramUserId))
-                {
+                        {
                     await using var fileStream = new FileStream(
                         Path.Combine(_baseDir!, $"{key}{FileExtension}"),
                         FileMode.Open,
@@ -133,7 +148,7 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
             );
 
             await using var taskWriter = new StreamWriter(fileStream);
-            await JsonSerializer.SerializeAsync(taskWriter.BaseStream, user, _options, ct);
+        await JsonSerializer.SerializeAsync(taskWriter.BaseStream, user, _options, ct);
         }
         catch (FileNotFoundException e)
         {
@@ -164,14 +179,14 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
             var indexFileText = await sr.ReadToEndAsync(cancellationToken: ct);
 
             Dictionary<Guid, long> indexData = string.IsNullOrWhiteSpace(indexFileText)
-                ? []
+            ? []
                 : JsonSerializer.Deserialize<Dictionary<Guid, long>>(indexFileText, _options)
-                ?? [];
+            ?? [];
 
             if (indexData.TryGetValue(user.UserId, out long value))
-            {
+        {
                 return;
-            }
+        }
 
             indexData.Add(user.UserId, user.TelegramUserId);
 
