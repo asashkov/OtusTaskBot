@@ -10,6 +10,8 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
     private readonly string? _baseDir = baseDir;
     private readonly string? _indexFilePath = indexFilePath;
 
+    private readonly string? _indexFilePath = null;
+
     private const string FileExtension = ".json";
 
     private readonly JsonSerializerOptions _options = new()
@@ -18,6 +20,12 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
         PropertyNameCaseInsensitive = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+
+        _indexFilePath = Path.Combine(_baseDir, IndexFile);
+
+        if (!File.Exists(_indexFilePath))
+            File.Create(_indexFilePath);
+    }
 
     public async Task<IReadOnlyList<ToDoItem>> GetAllByUserId(Guid userId, CancellationToken ct)
     {
@@ -50,8 +58,8 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
                 if (key.Equals(userId))
                 {
                     
-                    foreach (var value in values)
-                    {
+                foreach (var value in values)
+                {
                         await using var fileStream = new FileStream(
                             Path.Combine(_baseDir!, key.ToString(), $"{value}{FileExtension}"),
                             FileMode.Open,
@@ -61,10 +69,10 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
 
                         ToDoItem? toDoItem = await JsonSerializer.DeserializeAsync<ToDoItem>(fileStream, _options, ct);
 
-                        toDoItems.Add(toDoItem!);
-                    }
+                    toDoItems.Add(toDoItem!);
                 }
             }
+        }
         }
         catch (FileNotFoundException e)
         {
@@ -92,6 +100,8 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
 
     public async Task<ToDoItem?> Get(Guid id, CancellationToken ct)
     {
+        ToDoItem? toDoItem = null;
+
         try
         {
             await using var fs = new FileStream(
@@ -115,9 +125,9 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
                 return null;
 
             foreach (var (key, values) in indexData)
-            {
+                    {
                 if (values.Contains(id))
-                {
+                        {
                     await using var fileStream = new FileStream(
                         Path.Combine(_baseDir!, key.ToString(), $"{id}{FileExtension}"),
                         FileMode.Open,
@@ -127,6 +137,9 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
 
                     using var fsr = new StreamReader(fileStream);
                     return await JsonSerializer.DeserializeAsync<ToDoItem>(fsr.BaseStream, _options, ct);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -160,15 +173,29 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
 
         try
         {
-            await Task.Run(() =>
-            {
+        await Task.Run(() =>
+        {
                 var filePath = Path.Combine(_baseDir!, userId.ToString(), $"{id}{FileExtension}");
 
-                if (!File.Exists(filePath))
-                    return;
+            if (!File.Exists(filePath))
+                return;
 
-                File.Delete(filePath);
-            }, ct);
+            File.Delete(filePath);
+        }, ct);
+
+        var toDoItem = await Get(id, ct);
+        var userId = toDoItem!.User.UserId.ToString();
+
+        var index = File.ReadAllText(_indexFilePath!);
+
+        Dictionary<string, List<string>> indexData = string.IsNullOrWhiteSpace(index)
+            ? []
+            : JsonSerializer.Deserialize<Dictionary<string, List<string>>>(index)
+            ?? [];
+
+        if (!indexData.TryGetValue(userId, out List<string>? values))
+        {
+            values = [];
         }
         catch (FileNotFoundException e)
         {
@@ -229,7 +256,7 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
     private async Task UpdateIndexFile(Guid userId, Guid itemId, FileOperationType operationType, CancellationToken ct)
     {
         try
-        {
+    {
             await using var fs = new FileStream(
                 _indexFilePath!,
                 FileMode.OpenOrCreate,
@@ -243,15 +270,15 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
             var text = await sr.ReadToEndAsync(cancellationToken: ct);
 
             Dictionary<Guid, List<Guid>> indexFileData = string.IsNullOrWhiteSpace(text)
-                ? []
+            ? []
                 : JsonSerializer.Deserialize<Dictionary<Guid, List<Guid>>>(text, _options)
-                ?? [];
+            ?? [];
 
             if (!indexFileData.TryGetValue(userId, out List<Guid>? values))
                 values = [];
 
             switch (operationType)
-            {
+        {
                 case FileOperationType.ADDITION:
                     if (values!.Contains(itemId))
                         return;
@@ -264,7 +291,7 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
 
                     values.Remove(itemId);
                     break;
-            }
+        }
 
             indexFileData[userId] = values!;
 
