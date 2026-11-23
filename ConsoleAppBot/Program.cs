@@ -89,7 +89,7 @@ public class Program
                 Console.WriteLine();
                 Console.WriteLine($"Бот запущен: @{me.Username}");
                 Console.WriteLine("Для взаимодействия доступны команды: /help, /info");
-            }
+            }            
 
             await Task.Delay(Timeout.Infinite, cts.Token);
         }
