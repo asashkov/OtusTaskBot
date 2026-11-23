@@ -70,7 +70,7 @@ public class Program
 
             Console.WriteLine();
             Console.WriteLine("Нажмите 'A' для выхода");
-
+            
             if (Console.ReadKey().Key.Equals(ConsoleKey.A))
             {
                 Console.CancelKeyPress += (sender, eventArgs) =>
@@ -90,7 +90,7 @@ public class Program
                 Console.WriteLine();
                 Console.WriteLine($"Бот запущен: @{me.Username}");
                 Console.WriteLine("Для взаимодействия доступны команды: /help, /info");
-            }
+            }            
 
             await Task.Delay(Timeout.Infinite, cts.Token);
         }
