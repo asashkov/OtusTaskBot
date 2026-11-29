@@ -1,7 +1,6 @@
 ﻿using OtusTaskBot.Core.Services;
 using OtusTaskBot.Infrastructure.DataAccess;
 using OtusTaskBot.TelegramBot;
-using Otus.ToDoList.ConsoleBot;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types.Enums;

@@ -1,8 +1,7 @@
-﻿using OtusTaskBot.Core.Exceptions;
+﻿using OtusTaskBot.Core.Entities;
+using OtusTaskBot.Core.Exceptions;
 using OtusTaskBot.Core.Services;
-using Otus.ToDoList.ConsoleBot;
-using Otus.ToDoList.ConsoleBot.Types;
-using Telegram.Bot;ww
+using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
