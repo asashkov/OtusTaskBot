@@ -171,7 +171,7 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
 
     private static async Task Info(ITelegramBotClient botClient, Update update, CancellationToken ct)
     {
-        await botClient.SendMessage(update.Message!.Chat, $"OtusTaskBot {AppVersion}\nДата создания: {_creationDate}", ct);
+        await botClient.SendMessage(update.Message!.Chat, $"OtusTaskBot {AppVersion}\nДата создания: {_creationDate}", cancellationToken: ct);
     }
 
     private static async Task Help(ITelegramBotClient botClient, Update update, IUserService userService, CancellationToken ct)
