@@ -1,7 +1,7 @@
-﻿using ConsoleBot.Core.DataAccess;
-using ConsoleBot.Core.Entities;
+﻿using OtusTaskBot.Core.DataAccess;
+using OtusTaskBot.Core.Entities;
 
-namespace ConsoleBot.Core.Services;
+namespace OtusTaskBot.Core.Services;
 
 internal class UserService(IUserRepository userRepository) : IUserService
 {

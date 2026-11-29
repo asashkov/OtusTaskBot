@@ -1,8 +1,8 @@
-﻿using ConsoleBot.Core.DataAccess;
-using ConsoleBot.Core.Entities;
-using ConsoleBot.Core.Exceptions;
+﻿using OtusTaskBot.Core.DataAccess;
+using OtusTaskBot.Core.Entities;
+using OtusTaskBot.Core.Exceptions;
 
-namespace ConsoleBot.Core.Services;
+namespace OtusTaskBot.Core.Services;
 
 public class ToDoService(IToDoRepository repository, int maxTasksCount, int maxTaskLength) : IToDoService
 {

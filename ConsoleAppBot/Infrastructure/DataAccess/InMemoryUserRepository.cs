@@ -1,7 +1,7 @@
-﻿using ConsoleBot.Core.DataAccess;
-using ConsoleBot.Core.Entities;
+﻿using OtusTaskBot.Core.DataAccess;
+using OtusTaskBot.Core.Entities;
 
-namespace ConsoleBot.Infrastructure.DataAccess;
+namespace OtusTaskBot.Infrastructure.DataAccess;
 
 public class InMemoryUserRepository : IUserRepository
 {

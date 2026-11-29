@@ -1,6 +1,6 @@
-﻿using ConsoleBot.Core.Entities;
+﻿using OtusTaskBot.Core.Entities;
 
-namespace ConsoleBot.Core.DataAccess;
+namespace OtusTaskBot.Core.DataAccess;
 
 public interface IUserRepository
 {

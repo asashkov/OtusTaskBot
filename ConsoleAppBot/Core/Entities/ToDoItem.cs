@@ -1,4 +1,4 @@
-﻿namespace ConsoleBot.Core.Entities;
+﻿namespace OtusTaskBot.Core.Entities;
 
 public class ToDoItem
 {

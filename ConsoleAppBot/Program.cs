@@ -1,9 +1,9 @@
-﻿using ConsoleBot.Core.Services;
-using ConsoleBot.Infrastructure.DataAccess;
-using ConsoleBot.TelegramBot;
+﻿using OtusTaskBot.Core.Services;
+using OtusTaskBot.Infrastructure.DataAccess;
+using OtusTaskBot.TelegramBot;
 using Otus.ToDoList.ConsoleBot;
 
-namespace ConsoleBot;
+namespace OtusTaskBot;
 
 public class Program
 {
@@ -15,7 +15,7 @@ public class Program
 
     private static bool _initialized = false;
 
-    static void Main()
+    static async Task Main()
     {
         try
         {
@@ -35,18 +35,32 @@ public class Program
             Console.WriteLine("Для взаимодействия доступны команды: /help, /info");
             Console.WriteLine();
 
-            var baseDir = @"C:\temp";
+            var baseDir = @"C:\temp\otus";
+
+            if (!Directory.Exists(baseDir))
+                Directory.CreateDirectory(baseDir);
+
+            var userIndexFilePath = Path.Combine(baseDir, "userIndex.json");
+
+            if (!File.Exists(userIndexFilePath))
+                await File.Create(userIndexFilePath).DisposeAsync();
+
+            var itemIndexFilePath = Path.Combine(baseDir, "itemIndex.json");
+
+            if (!File.Exists(itemIndexFilePath))
+                await File.Create(itemIndexFilePath).DisposeAsync();
 
             using var cts = new CancellationTokenSource();
-            var userRepository = new FileUserRepository(baseDir);
+            var userRepository = new FileUserRepository(baseDir, userIndexFilePath);
             var userService = new UserService(userRepository);
-            var toDoRepository = new FileToDoRepository(baseDir);
+            var toDoRepository = new FileToDoRepository(baseDir, itemIndexFilePath);
             var toDoService = new ToDoService(toDoRepository, _maxTasksCount, _maxTaskLength);
             var toDoReportService = new ToDoReportService(toDoRepository);
             var handler = new UpdateHandler(userService, toDoService, toDoReportService);
             var botClient = new ConsoleBotClient();
             
             botClient.StartReceiving(handler, cts.Token);
+            await Task.Delay(Timeout.Infinite, cts.Token);
         }
         catch (Exception e)
         {

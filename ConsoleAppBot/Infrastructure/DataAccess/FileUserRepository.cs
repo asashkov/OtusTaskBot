@@ -1,60 +1,58 @@
-﻿using ConsoleBot.Core.DataAccess;
-using ConsoleBot.Core.Entities;
-using Otus.ToDoList.ConsoleBot.Types;
+﻿using OtusTaskBot.Core.DataAccess;
+using OtusTaskBot.Core.Entities;
 using System.Text.Json;
 
-namespace ConsoleBot.Infrastructure.DataAccess;
+namespace OtusTaskBot.Infrastructure.DataAccess;
 
-internal class FileUserRepository : IUserRepository
+internal class FileUserRepository(string baseDir, string indexFilePath) : IUserRepository
 {
-    private readonly List<ToDoUser> userList = [];
-
-    private readonly string? _baseDir = null;
-
-    private readonly string? _indexFilePath = null;
+    private readonly string? _baseDir = baseDir;
+    private readonly string? _indexFilePath = indexFilePath;
 
     private const string FileExtension = ".json";
 
-    private const string IndexFile = "userIndex" + FileExtension;
-
-    private readonly JsonSerializerOptions _options = new JsonSerializerOptions { WriteIndented = true };
-
-    public FileUserRepository(string baseDir)
+    private readonly JsonSerializerOptions _options = new()
     {
-        if (!Directory.Exists(_baseDir))
-        {
-            Directory.CreateDirectory(baseDir);
-            _baseDir = baseDir;
-        }
-
-        _indexFilePath = Path.Combine(_baseDir, IndexFile);
-
-        if (!File.Exists(_indexFilePath))
-            File.Create(_indexFilePath);
-    }
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
 
     public async Task<ToDoUser?> GetUser(Guid userId, CancellationToken ct)
     {
-        ToDoUser? toDoUser = null;
-
         try
         {
-            var index = File.ReadAllText(_indexFilePath!);
+            await using var index = new FileStream(
+                _indexFilePath!,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                4096,
+                true
+            );
 
-            Dictionary<string, string> indexData = string.IsNullOrWhiteSpace(index)
+            using var indexReader = new StreamReader(index);
+            var indexText = await indexReader.ReadToEndAsync(cancellationToken: ct);
+
+            Dictionary<Guid, string> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
-                : JsonSerializer.Deserialize<Dictionary<string, string>>(index)
+                : JsonSerializer.Deserialize<Dictionary<Guid, string>>(indexText, _options)
                 ?? [];
 
-            if (indexData.Count > 0)
+            if (indexData.Count == 0)
+                return null;
+
+            foreach (var key in indexData.Keys)
             {
-                foreach (var key in indexData.Keys)
+                if (key.Equals(userId))
                 {
-                    if (key.Equals(userId.ToString()))
-                    {
-                        using var userReader = new StreamReader(Path.Combine(_baseDir!, key + FileExtension));
-                        toDoUser = await JsonSerializer.DeserializeAsync<ToDoUser>(userReader.BaseStream, cancellationToken: ct);
-                    }
+                    await using var fileStream = new FileStream(
+                        Path.Combine(_baseDir!, $"{key}{FileExtension}"),
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read
+                    );
+
+                    return await JsonSerializer.DeserializeAsync<ToDoUser>(fileStream, _options, ct);
                 }
             }
         }
@@ -67,34 +65,45 @@ internal class FileUserRepository : IUserRepository
             Console.WriteLine(e.Message);
         }
 
-        return toDoUser;
+        return null;
     }
 
     public async Task<ToDoUser?> GetUserByTelegramUserId(long telegramUserId, CancellationToken ct)
     {
-        ToDoUser? toDoUser = null;
-
         try
         {
-            var index = File.ReadAllText(_indexFilePath!);
+            await using var index = new FileStream(
+                _indexFilePath!,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                4096,
+                true
+            );
 
-            Dictionary<string, string> indexData = string.IsNullOrWhiteSpace(index)
+            using var indexReader = new StreamReader(index);
+            var indexText = await indexReader.ReadToEndAsync(cancellationToken: ct);
+
+            Dictionary<Guid, long> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
-                : JsonSerializer.Deserialize<Dictionary<string, string>>(index)
+                : JsonSerializer.Deserialize<Dictionary<Guid, long>>(indexText, _options)
                 ?? [];
 
-            if (indexData.Count > 0)
+            if (indexData.Count == 0)
+                return null;
+            
+            foreach (var (key, value) in indexData)
             {
-                foreach (var key in indexData.Keys)
+                if (value!.Equals(telegramUserId))
                 {
-                    if (!indexData.TryGetValue(key, out string? value))
-                    {
-                        if (value!.Equals(telegramUserId.ToString()))
-                        {
-                            using var userReader = new StreamReader(Path.Combine(_baseDir!, key + FileExtension));
-                            toDoUser = await JsonSerializer.DeserializeAsync<ToDoUser>(userReader.BaseStream, cancellationToken: ct);
-                        }
-                    }
+                    await using var fileStream = new FileStream(
+                        Path.Combine(_baseDir!, $"{key}{FileExtension}"),
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read
+                    );
+
+                    return await JsonSerializer.DeserializeAsync<ToDoUser>(fileStream, _options, ct);
                 }
             }
         }
@@ -107,34 +116,79 @@ internal class FileUserRepository : IUserRepository
             Console.WriteLine(e.Message);
         }
 
-        return toDoUser;
+        return null;
     }
 
     public async Task Add(ToDoUser user, CancellationToken ct)
     {
-        await using var taskWriter = new StreamWriter(Path.Combine(_baseDir!, user.UserId.ToString() + FileExtension));
-        await JsonSerializer.SerializeAsync(taskWriter.BaseStream, user, _options, ct);
+        try
+        {
+            await using var fileStream = new FileStream(
+                Path.Combine(_baseDir!, $"{user.UserId}{FileExtension}"),
+                FileMode.OpenOrCreate,
+                FileAccess.Write,
+                FileShare.Read,
+                4096,
+                true
+            );
+
+            await using var taskWriter = new StreamWriter(fileStream);
+            await JsonSerializer.SerializeAsync(taskWriter.BaseStream, user, _options, ct);
+        }
+        catch (FileNotFoundException e)
+        {
+            Console.WriteLine(e.Message);
+        }
+        catch (JsonException e)
+        {
+            Console.WriteLine(e.Message);
+        }
+
         await UpdateIndexFile(user, ct);
     }
 
     private async Task UpdateIndexFile(ToDoUser user, CancellationToken ct)
     {
-        var index = File.ReadAllText(_indexFilePath!);
-
-        Dictionary<string, List<string>> indexData = string.IsNullOrWhiteSpace(index)
-            ? []
-            : JsonSerializer.Deserialize<Dictionary<string, List<string>>>(index)
-            ?? [];
-
-        if (!indexData.TryGetValue(user.UserId.ToString(), out List<string>? values))
+        try
         {
-            values = [];
+            await using var fs = new FileStream(
+                _indexFilePath!,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.Read,
+                4096,
+                true
+            );
+
+            using var sr = new StreamReader(fs);
+            var indexFileText = await sr.ReadToEndAsync(cancellationToken: ct);
+
+            Dictionary<Guid, long> indexData = string.IsNullOrWhiteSpace(indexFileText)
+                ? []
+                : JsonSerializer.Deserialize<Dictionary<Guid, long>>(indexFileText, _options)
+                ?? [];
+
+            if (indexData.TryGetValue(user.UserId, out long value))
+            {
+                return;
+            }
+
+            indexData.Add(user.UserId, user.TelegramUserId);
+
+            // Return cursor position to the start of file and delete previous text
+            fs.Position = 0;
+            fs.SetLength(0);
+
+            await using var sw = new StreamWriter(fs);
+            await JsonSerializer.SerializeAsync(sw.BaseStream, indexData, _options, ct);
         }
-
-        values.Add(user.TelegramUserId.ToString());
-        indexData[user.UserId.ToString()] = values;
-
-        await using var indexWriter = new StreamWriter(_indexFilePath!);
-        await JsonSerializer.SerializeAsync(indexWriter.BaseStream, indexData, _options, ct);
+        catch (FileNotFoundException e)
+        {
+            Console.WriteLine(e.Message);
+        }
+        catch (JsonException e)
+        {
+            Console.WriteLine(e.Message);
+        }
     }
 }

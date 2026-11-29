@@ -1,34 +1,23 @@
-﻿using ConsoleBot.Core.DataAccess;
-using ConsoleBot.Core.Entities;
+﻿using OtusTaskBot.Core.DataAccess;
+using OtusTaskBot.Core.Entities;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
-namespace ConsoleBot.Infrastructure.DataAccess;
+namespace OtusTaskBot.Infrastructure.DataAccess;
 
-internal class FileToDoRepository : IToDoRepository
+internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoRepository
 {
-    private readonly string? _baseDir = null;
-
-    private readonly string? _indexFilePath = null;
+    private readonly string? _baseDir = baseDir;
+    private readonly string? _indexFilePath = indexFilePath;
 
     private const string FileExtension = ".json";
 
-    private const string IndexFile = "itemIndex" + FileExtension;
-
-    private readonly JsonSerializerOptions _options = new JsonSerializerOptions { WriteIndented = true };
-
-    public FileToDoRepository(string baseDir)
+    private readonly JsonSerializerOptions _options = new()
     {
-        if (!Directory.Exists(_baseDir))
-        {
-            Directory.CreateDirectory(baseDir);
-            _baseDir = baseDir;
-        }
-
-        _indexFilePath = Path.Combine(_baseDir, IndexFile);
-
-        if (!File.Exists(_indexFilePath))
-            File.Create(_indexFilePath);
-    }
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public async Task<IReadOnlyList<ToDoItem>> GetAllByUserId(Guid userId, CancellationToken ct)
     {
@@ -36,26 +25,44 @@ internal class FileToDoRepository : IToDoRepository
 
         try
         {
-            var index = File.ReadAllText(_indexFilePath!);
+            await using var index = new FileStream(
+                _indexFilePath!,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                4096,
+                true
+            );
 
-            Dictionary<string, List<string>> indexData = string.IsNullOrWhiteSpace(index)
+            using var indexReader = new StreamReader(index);
+            var indexText = await indexReader.ReadToEndAsync(cancellationToken: ct);
+
+            Dictionary<Guid, List<Guid>> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
-                : JsonSerializer.Deserialize<Dictionary<string, List<string>>>(index)
+                : JsonSerializer.Deserialize<Dictionary<Guid, List<Guid>>>(indexText, _options)
                 ?? [];
 
-            if (!indexData.TryGetValue(userId.ToString(), out List<string>? values))
-            {
-                values = [];
-            }
+            if (indexData.Count == 0)
+                return toDoItems;
 
-            if (values.Count > 0)
+            foreach (var (key, values) in indexData)
             {
-                foreach (var value in values)
+                if (key.Equals(userId))
                 {
-                    using var taskReader = new StreamReader(Path.Combine(_baseDir!, userId.ToString(), value + FileExtension));
-                    ToDoItem? toDoItem = await JsonSerializer.DeserializeAsync<ToDoItem>(taskReader.BaseStream, cancellationToken: ct);
+                    
+                    foreach (var value in values)
+                    {
+                        await using var fileStream = new FileStream(
+                            Path.Combine(_baseDir!, key.ToString(), $"{value}{FileExtension}"),
+                            FileMode.Open,
+                            FileAccess.Read,
+                            FileShare.Read
+                        );
 
-                    toDoItems.Add(toDoItem!);
+                        ToDoItem? toDoItem = await JsonSerializer.DeserializeAsync<ToDoItem>(fileStream, _options, ct);
+
+                        toDoItems.Add(toDoItem!);
+                    }
                 }
             }
         }
@@ -85,37 +92,41 @@ internal class FileToDoRepository : IToDoRepository
 
     public async Task<ToDoItem?> Get(Guid id, CancellationToken ct)
     {
-        ToDoItem? toDoItem = null;
-
         try
         {
-            var index = File.ReadAllText(_indexFilePath!);
+            await using var fs = new FileStream(
+                _indexFilePath!,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                4096,
+                true
+            );
 
-            Dictionary<string, List<string>> indexData = string.IsNullOrWhiteSpace(index)
+            using var sr = new StreamReader(fs);
+            var indexText = await sr.ReadToEndAsync(cancellationToken: ct);
+
+            Dictionary<Guid, List<Guid>> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
-                : JsonSerializer.Deserialize<Dictionary<string, List<string>>>(index)
+                : JsonSerializer.Deserialize<Dictionary<Guid, List<Guid>>>(indexText, _options)
                 ?? [];
 
-            if (indexData.Count > 0)
-            {
-                foreach (var key in indexData.Keys)
-                {
-                    if (!indexData.TryGetValue(key, out List<string>? values))
-                    {
-                        values = [];
-                    }
+            if (indexData.Count == 0)
+                return null;
 
-                    if (values.Count > 0)
-                    {
-                        foreach (var value in values)
-                        {
-                            if (value.Equals(id.ToString()))
-                            {
-                                using var taskReader = new StreamReader(Path.Combine(_baseDir!, key, value + FileExtension));
-                                toDoItem = await JsonSerializer.DeserializeAsync<ToDoItem>(taskReader.BaseStream, cancellationToken: ct);
-                            }
-                        }
-                    }
+            foreach (var (key, values) in indexData)
+            {
+                if (values.Contains(id))
+                {
+                    await using var fileStream = new FileStream(
+                        Path.Combine(_baseDir!, key.ToString(), $"{id}{FileExtension}"),
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read
+                    );
+
+                    using var fsr = new StreamReader(fileStream);
+                    return await JsonSerializer.DeserializeAsync<ToDoItem>(fsr.BaseStream, _options, ct);
                 }
             }
         }
@@ -128,64 +139,43 @@ internal class FileToDoRepository : IToDoRepository
             Console.WriteLine(e.Message);
         }
 
-        return toDoItem;
+        return null;
     }
 
     public async Task Add(ToDoItem item, CancellationToken ct)
     {
-        var tasksFolder = Path.Combine(_baseDir!, item.User.UserId.ToString());
-
-        if (!Directory.Exists(tasksFolder))
-            Directory.CreateDirectory(tasksFolder);
-
-        await using var taskWriter = new StreamWriter(Path.Combine(tasksFolder, item.Id.ToString() + FileExtension));
-        await JsonSerializer.SerializeAsync(taskWriter.BaseStream, item, _options, ct);
-        await UpdateIndexFile(item.User.UserId, item.Id, ct);
+        await CreateOrUpdateToDoItemFile(item, ct);
+        await UpdateIndexFile(item.User.UserId, item.Id, FileOperationType.ADDITION, ct);
     }
 
     public async Task Update(ToDoItem item, CancellationToken ct)
     {
-        var toDoItem = Get(item.Id, ct);
-
-        if (toDoItem is not null)
-            await Add(item, ct); // Is this correct?
+        await CreateOrUpdateToDoItemFile(item, ct);
     }
 
     public async Task Delete(Guid id, CancellationToken ct)
     {
-        await Task.Run(() =>
-        {
-            var filePath = id.ToString() + FileExtension;
-
-            if (!File.Exists(filePath))
-                return;
-
-            File.Delete(filePath);
-        }, ct);
-
         var toDoItem = await Get(id, ct);
-        var userId = toDoItem!.User.UserId.ToString();
+        var userId = toDoItem!.User.UserId;
 
-        var index = File.ReadAllText(_indexFilePath!);
-
-        Dictionary<string, List<string>> indexData = string.IsNullOrWhiteSpace(index)
-            ? []
-            : JsonSerializer.Deserialize<Dictionary<string, List<string>>>(index)
-            ?? [];
-
-        if (!indexData.TryGetValue(userId, out List<string>? values))
+        try
         {
-            values = [];
+            await Task.Run(() =>
+            {
+                var filePath = Path.Combine(_baseDir!, userId.ToString(), $"{id}{FileExtension}");
+
+                if (!File.Exists(filePath))
+                    return;
+
+                File.Delete(filePath);
+            }, ct);
         }
-        else
+        catch (FileNotFoundException e)
         {
-            values.Remove(id.ToString());
+            Console.WriteLine(e.Message);
         }
 
-        indexData[userId.ToString()] = values;
-
-        await using var indexWriter = new StreamWriter(_indexFilePath!);
-        await JsonSerializer.SerializeAsync(indexWriter.BaseStream, indexData, _options, ct);
+        await UpdateIndexFile(userId, id, FileOperationType.DELETION, ct);
     }
 
     public async Task<bool> ExistsByName(Guid userId, string name, CancellationToken ct)
@@ -205,24 +195,93 @@ internal class FileToDoRepository : IToDoRepository
         return (await GetAllByUserId(userId, ct)).Where(predicate).ToList();
     }
 
-    private async Task UpdateIndexFile(Guid userId, Guid itemId, CancellationToken ct)
+    private async Task CreateOrUpdateToDoItemFile(ToDoItem item, CancellationToken ct)
     {
-        var index = File.ReadAllText(_indexFilePath!);
+        var itemFolder = Path.Combine(_baseDir!, item.User.UserId.ToString());
 
-        Dictionary<string, List<string>> indexData = string.IsNullOrWhiteSpace(index)
-            ? []
-            : JsonSerializer.Deserialize<Dictionary<string, List<string>>>(index)
-            ?? [];
+        if (!Directory.Exists(itemFolder))
+            Directory.CreateDirectory(itemFolder);
 
-        if (!indexData.TryGetValue(userId.ToString(), out List<string>? values))
+        try
         {
-            values = [];
+            await using var fs = new FileStream(
+                Path.Combine(itemFolder, $"{item.Id}{FileExtension}"),
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.Read,
+                4096,
+                true
+            );
+
+            await using var sw = new StreamWriter(fs);
+            await JsonSerializer.SerializeAsync(sw.BaseStream, item, _options, ct);
         }
+        catch (FileNotFoundException e)
+        {
+            Console.WriteLine(e.Message);
+        }
+        catch (JsonException e)
+        {
+            Console.WriteLine(e.Message);
+        }
+    }
 
-        values.Add(itemId.ToString());
-        indexData[userId.ToString()] = values;
+    private async Task UpdateIndexFile(Guid userId, Guid itemId, FileOperationType operationType, CancellationToken ct)
+    {
+        try
+        {
+            await using var fs = new FileStream(
+                _indexFilePath!,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.Read,
+                4096,
+                true
+            );
 
-        await using var indexWriter = new StreamWriter(_indexFilePath!);
-        await JsonSerializer.SerializeAsync(indexWriter.BaseStream, indexData, _options, ct);
+            using var sr = new StreamReader(fs);
+            var text = await sr.ReadToEndAsync(cancellationToken: ct);
+
+            Dictionary<Guid, List<Guid>> indexFileData = string.IsNullOrWhiteSpace(text)
+                ? []
+                : JsonSerializer.Deserialize<Dictionary<Guid, List<Guid>>>(text, _options)
+                ?? [];
+
+            if (!indexFileData.TryGetValue(userId, out List<Guid>? values))
+                values = [];
+
+            switch (operationType)
+            {
+                case FileOperationType.ADDITION:
+                    if (values!.Contains(itemId))
+                        return;
+
+                    values.Add(itemId);
+                    break;
+                case FileOperationType.DELETION:
+                    if (!values!.Contains(itemId))
+                        return;
+
+                    values.Remove(itemId);
+                    break;
+            }
+
+            indexFileData[userId] = values!;
+
+            // Return cursor position to the start of file and delete previous text
+            fs.Position = 0;
+            fs.SetLength(0);
+
+            await using var sw = new StreamWriter(fs);
+            await JsonSerializer.SerializeAsync(sw.BaseStream, indexFileData, _options, ct);
+        }
+        catch (FileNotFoundException e)
+        {
+            Console.WriteLine(e.Message);
+        }
+        catch (JsonException e)
+        {
+            Console.WriteLine(e.Message);
+        }
     }
 }

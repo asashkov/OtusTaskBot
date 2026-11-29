@@ -1,9 +1,9 @@
-﻿using ConsoleBot.Core.Exceptions;
-using ConsoleBot.Core.Services;
+﻿using OtusTaskBot.Core.Exceptions;
+using OtusTaskBot.Core.Services;
 using Otus.ToDoList.ConsoleBot;
 using Otus.ToDoList.ConsoleBot.Types;
 
-namespace ConsoleBot.TelegramBot;
+namespace OtusTaskBot.TelegramBot;
 
 internal class UpdateHandler(IUserService userService, IToDoService toDoService, IToDoReportService toDoReportService) : IUpdateHandler
 {
@@ -119,7 +119,7 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
 
     private static async Task Info(ITelegramBotClient botClient, Update update, CancellationToken ct)
     {
-        await botClient.SendMessage(update.Message.Chat, $"ConsoleBot {AppVersion}\nДата создания: {_creationDate}", ct);
+        await botClient.SendMessage(update.Message.Chat, $"OtusTaskBot {AppVersion}\nДата создания: {_creationDate}", ct);
     }
 
     private static async Task Help(ITelegramBotClient botClient, Update update, IUserService userService, CancellationToken ct)
