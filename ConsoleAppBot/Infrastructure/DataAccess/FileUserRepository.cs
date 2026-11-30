@@ -21,7 +21,7 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
     {
         try
         {
-            await using var index = new FileStream(
+            await using var fs = new FileStream(
                 _indexFilePath!,
                 FileMode.Open,
                 FileAccess.Read,
@@ -30,30 +30,27 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
                 true
             );
 
-            using var indexReader = new StreamReader(index);
+            using var indexReader = new StreamReader(fs);
             var indexText = await indexReader.ReadToEndAsync(cancellationToken: ct);
 
-            Dictionary<Guid, string> indexData = string.IsNullOrWhiteSpace(indexText)
+            Dictionary<Guid, long> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
-                : JsonSerializer.Deserialize<Dictionary<Guid, string>>(indexText, _options)
+                : JsonSerializer.Deserialize<Dictionary<Guid, long>>(indexText, _options)
                 ?? [];
 
             if (indexData.Count == 0)
                 return null;
 
-            foreach (var key in indexData.Keys)
+            if (indexData.TryGetValue(userId, out long _))
             {
-                if (key.Equals(userId))
-                {
-                    await using var fileStream = new FileStream(
-                        Path.Combine(_baseDir!, $"{key}{FileExtension}"),
-                        FileMode.Open,
-                        FileAccess.Read,
-                        FileShare.Read
-                    );
+                await using var fileStream = new FileStream(
+                    Path.Combine(_baseDir!, $"{userId}{FileExtension}"),
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read
+                );
 
-                    return await JsonSerializer.DeserializeAsync<ToDoUser>(fileStream, _options, ct);
-                }
+                return await JsonSerializer.DeserializeAsync<ToDoUser>(fileStream, _options, ct);
             }
         }
         catch (FileNotFoundException e)
@@ -72,7 +69,7 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
     {
         try
         {
-            await using var index = new FileStream(
+            await using var fs = new FileStream(
                 _indexFilePath!,
                 FileMode.Open,
                 FileAccess.Read,
@@ -81,8 +78,8 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
                 true
             );
 
-            using var indexReader = new StreamReader(index);
-            var indexText = await indexReader.ReadToEndAsync(cancellationToken: ct);
+            using var sr = new StreamReader(fs);
+            var indexText = await sr.ReadToEndAsync(cancellationToken: ct);
 
             Dictionary<Guid, long> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
@@ -91,7 +88,7 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
 
             if (indexData.Count == 0)
                 return null;
-            
+
             foreach (var (key, value) in indexData)
             {
                 if (value!.Equals(telegramUserId))
@@ -123,7 +120,7 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
     {
         try
         {
-            await using var fileStream = new FileStream(
+            await using var fs = new FileStream(
                 Path.Combine(_baseDir!, $"{user.UserId}{FileExtension}"),
                 FileMode.OpenOrCreate,
                 FileAccess.Write,
@@ -132,8 +129,8 @@ internal class FileUserRepository(string baseDir, string indexFilePath) : IUserR
                 true
             );
 
-            await using var taskWriter = new StreamWriter(fileStream);
-            await JsonSerializer.SerializeAsync(taskWriter.BaseStream, user, _options, ct);
+            await using var sw = new StreamWriter(fs);
+            await JsonSerializer.SerializeAsync(sw.BaseStream, user, _options, ct);
         }
         catch (FileNotFoundException e)
         {

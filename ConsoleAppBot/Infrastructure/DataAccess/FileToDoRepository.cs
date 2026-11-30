@@ -25,7 +25,7 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
 
         try
         {
-            await using var index = new FileStream(
+            await using var fs = new FileStream(
                 _indexFilePath!,
                 FileMode.Open,
                 FileAccess.Read,
@@ -34,8 +34,8 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
                 true
             );
 
-            using var indexReader = new StreamReader(index);
-            var indexText = await indexReader.ReadToEndAsync(cancellationToken: ct);
+            using var sr = new StreamReader(fs);
+            var indexText = await sr.ReadToEndAsync(cancellationToken: ct);
 
             Dictionary<Guid, List<Guid>> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
@@ -45,24 +45,20 @@ internal class FileToDoRepository(string baseDir, string indexFilePath) : IToDoR
             if (indexData.Count == 0)
                 return toDoItems;
 
-            foreach (var (key, values) in indexData)
+            if (indexData.TryGetValue(userId, out var values))
             {
-                if (key.Equals(userId))
+                foreach (var value in values)
                 {
-                    
-                    foreach (var value in values)
-                    {
-                        await using var fileStream = new FileStream(
-                            Path.Combine(_baseDir!, key.ToString(), $"{value}{FileExtension}"),
-                            FileMode.Open,
-                            FileAccess.Read,
-                            FileShare.Read
-                        );
+                    await using var fileStream = new FileStream(
+                        Path.Combine(_baseDir!, userId.ToString(), $"{value}{FileExtension}"),
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read
+                    );
 
-                        ToDoItem? toDoItem = await JsonSerializer.DeserializeAsync<ToDoItem>(fileStream, _options, ct);
+                    ToDoItem? toDoItem = await JsonSerializer.DeserializeAsync<ToDoItem>(fileStream, _options, ct);
 
-                        toDoItems.Add(toDoItem!);
-                    }
+                    toDoItems.Add(toDoItem!);
                 }
             }
         }
