@@ -1,6 +1,6 @@
-﻿using ConsoleBot.Core.Entities;
+﻿using OtusTaskBot.Core.Entities;
 
-namespace ConsoleBot.Core.Services;
+namespace OtusTaskBot.Core.Services;
 
 internal interface IUserService
 {

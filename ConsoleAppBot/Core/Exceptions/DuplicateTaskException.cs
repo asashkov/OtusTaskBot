@@ -1,4 +1,4 @@
-﻿namespace ConsoleBot.Core.Exceptions;
+﻿namespace OtusTaskBot.Core.Exceptions;
 
 public class DuplicateTaskException(string task) : Exception()
 {

@@ -1,11 +1,11 @@
-﻿using ConsoleBot.Core.Services;
-using ConsoleBot.Infrastructure.DataAccess;
-using ConsoleBot.TelegramBot;
+﻿using OtusTaskBot.Core.Services;
+using OtusTaskBot.Infrastructure.DataAccess;
+using OtusTaskBot.TelegramBot;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types.Enums;
 
-namespace ConsoleBot;
+namespace OtusTaskBot;
 
 public class Program
 {
@@ -37,10 +37,25 @@ public class Program
                 _initialized = true;
             }
 
+            var baseDir = @"C:\temp\otus";
+
+            if (!Directory.Exists(baseDir))
+                Directory.CreateDirectory(baseDir);
+
+            var userIndexFilePath = Path.Combine(baseDir, "userIndex.json");
+
+            if (!File.Exists(userIndexFilePath))
+                await File.Create(userIndexFilePath).DisposeAsync();
+
+            var itemIndexFilePath = Path.Combine(baseDir, "itemIndex.json");
+
+            if (!File.Exists(itemIndexFilePath))
+                await File.Create(itemIndexFilePath).DisposeAsync();
+
             using var cts = new CancellationTokenSource();
-            var userRepository = new InMemoryUserRepository();
+            var userRepository = new FileUserRepository(baseDir, userIndexFilePath);
             var userService = new UserService(userRepository);
-            var toDoRepository = new InMemoryToDoRepository();
+            var toDoRepository = new FileToDoRepository(baseDir, itemIndexFilePath);
             var toDoService = new ToDoService(toDoRepository, _maxTasksCount, _maxTaskLength);
             var toDoReportService = new ToDoReportService(toDoRepository);
             var updateHandler = new UpdateHandler(userService, toDoService, toDoReportService);

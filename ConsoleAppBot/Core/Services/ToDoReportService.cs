@@ -1,6 +1,6 @@
-﻿using ConsoleBot.Core.DataAccess;
+﻿using OtusTaskBot.Core.DataAccess;
 
-namespace ConsoleBot.Core.Services;
+namespace OtusTaskBot.Core.Services;
 
 internal class ToDoReportService(IToDoRepository toDoRepository) : IToDoReportService
 {

@@ -1,4 +1,4 @@
-﻿namespace ConsoleBot.Core.Services;
+﻿namespace OtusTaskBot.Core.Services;
 
 public interface IToDoReportService
 {

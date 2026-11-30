@@ -1,4 +1,4 @@
-﻿namespace ConsoleBot.Core.Exceptions;
+﻿namespace OtusTaskBot.Core.Exceptions;
 
 public class TaskLengthLimitException(int taskLength, int taskLengthLimit) : Exception()
 {

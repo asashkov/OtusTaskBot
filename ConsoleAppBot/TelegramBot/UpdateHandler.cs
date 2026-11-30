@@ -1,17 +1,17 @@
-﻿using ConsoleBot.Core.Entities;
-using ConsoleBot.Core.Exceptions;
-using ConsoleBot.Core.Services;
+﻿using OtusTaskBot.Core.Entities;
+using OtusTaskBot.Core.Exceptions;
+using OtusTaskBot.Core.Services;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
 
-namespace ConsoleBot.TelegramBot;
+namespace OtusTaskBot.TelegramBot;
 
 internal class UpdateHandler(IUserService userService, IToDoService toDoService, IToDoReportService toDoReportService) : IUpdateHandler
 {
     private static readonly DateOnly _creationDate = new(2026, 9, 5);
-    private const string AppVersion = "0.6.0";
+    private const string AppVersion = "0.7.0";
 
     private const string StartEndpoint = "/start";
     private const string HelpEndpoint = "/help";
@@ -171,7 +171,7 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
 
     private static async Task Info(ITelegramBotClient botClient, Update update, CancellationToken ct)
     {
-        await botClient.SendMessage(update.Message?.Chat, $"ConsoleBot {AppVersion}\nДата создания: {_creationDate}", cancellationToken: ct);
+        await botClient.SendMessage(update.Message!.Chat, $"OtusTaskBot {AppVersion}\nДата создания: {_creationDate}", cancellationToken: ct);
     }
 
     private static async Task Help(ITelegramBotClient botClient, Update update, IUserService userService, CancellationToken ct)
