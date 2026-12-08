@@ -1,6 +1,7 @@
 ﻿using OtusTaskBot.Core.Entities;
 using OtusTaskBot.Core.Exceptions;
 using OtusTaskBot.Core.Services;
+using OtusTaskBot.TelegramBot.Scenarios;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
@@ -8,10 +9,16 @@ using Telegram.Bot.Types.ReplyMarkups;
 
 namespace OtusTaskBot.TelegramBot;
 
-internal class UpdateHandler(IUserService userService, IToDoService toDoService, IToDoReportService toDoReportService) : IUpdateHandler
+internal class UpdateHandler(
+    IUserService userService,
+    IToDoService toDoService,
+    IToDoReportService toDoReportService,
+    IEnumerable<IScenario> scenarios,
+    IScenarioContextRepository contextRepository
+) : IUpdateHandler
 {
     private static readonly DateOnly _creationDate = new(2026, 9, 5);
-    private const string AppVersion = "0.7.1";
+    private const string AppVersion = "0.7.2";
 
     private const string StartEndpoint = "/start";
     private const string HelpEndpoint = "/help";
@@ -25,6 +32,7 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
     private const string CompleteTaskEndpoint = "/completetask";
     private const string FindEndpoint = "/find";
     private const string ReportEndpoint = "/report";
+    private const string CancelEndpoint = "/cancel";
 
     private static readonly string[] _availableCommands =
     {
@@ -56,17 +64,19 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
         "Завершение работы с ботом"
     };
 
-    private static ToDoUser? _user = null;
-
     private static TaskCompletionSource? tcs;
+
+    private static ScenarioContext? scenarioContext;
 
     public async Task HandleUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken ct)
     {
         tcs = new();
 
-        await botClient.SetMyCommands(GetMenuCommands(), cancellationToken: ct);
+        var commands = await GetMenuCommands(update, userService, ct);
+        await botClient.SetMyCommands(commands, cancellationToken: ct);
 
-        ReplyKeyboardMarkup keyboard = new([GetKeyboardButtons()]) { };
+        var keyboardButtons = await GetKeyboardButtons(update, userService, ct);
+        ReplyKeyboardMarkup keyboard = new([keyboardButtons]) { };
 
         try
         {
@@ -80,6 +90,23 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
                 inputParams = [.. inputWithParams.Skip(1)];
             }
 
+            scenarioContext = await contextRepository.GetContext(update.Message!.From!.Id, ct);
+            
+            if (scenarioContext is not null
+                && scenarioContext.CurrentScenario != ScenarioType.None
+                && scenarioContext.CurrentStep != null)
+            {
+                if (input!.Equals(CancelEndpoint))
+                {
+                    await contextRepository.ResetContext(update.Message!.From!.Id, ct);
+                    await botClient.SendMessage(update.Message?.Chat, "Добавление задачи отменено.", replyMarkup: keyboard, cancellationToken: ct);
+                    return;
+                }
+
+                await ProcessScenario(scenarioContext, botClient, update, ct);
+                return;
+            }
+            
             switch (input)
             {
                 case StartEndpoint:
@@ -92,7 +119,7 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
                     await Info(botClient, update, ct);
                     break;
                 case AddTaskEndpoint:
-                    await AddTask(botClient, update, toDoService, userService, inputParams, ct);
+                    await AddTask(botClient, update, keyboard, ct);
                     break;
                 case ShowTasksEndpoint:
                     await ShowTasks(botClient, update, toDoService, userService, keyboard, ct);
@@ -124,19 +151,7 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
                     break;
             }
         }
-        catch (TaskCountLimitException e)
-        {
-            await HandleErrorAsync(botClient, e, HandleErrorSource.HandleUpdateError, ct);
-        }
-        catch (TaskLengthLimitException e)
-        {
-            await HandleErrorAsync(botClient, e, HandleErrorSource.HandleUpdateError, ct);
-        }
-        catch (DuplicateTaskException e)
-        {
-            await HandleErrorAsync(botClient, e, HandleErrorSource.HandleUpdateError, ct);
-        }
-        catch (ArgumentException e)
+        catch (Exception e) when (e is TaskCountLimitException or TaskLengthLimitException or DuplicateTaskException or ArgumentException)
         {
             await HandleErrorAsync(botClient, e, HandleErrorSource.HandleUpdateError, ct);
         }
@@ -158,12 +173,12 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
 
     private static async Task Start(ITelegramBotClient botClient, Update update, IUserService userService, ReplyMarkup replyMarkup, CancellationToken ct)
     {
-        _user = await userService.GetUser(update.Message!.From!.Id, ct) ??
+        var user = await userService.GetUser(update.Message!.From!.Id, ct) ??
             await userService.RegisterUser(update.Message!.From!.Id, update.Message.From.Username!, ct);
 
         await botClient.SendMessage(
             update.Message?.Chat,
-            $"{_user.TelegramUserName}, введите команду для взаимодействия: ",
+            $"{user.TelegramUserName}, введите команду для взаимодействия: ",
             replyMarkup: replyMarkup,
             cancellationToken: ct
         );
@@ -186,6 +201,7 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
         string completeEndpointText = string.Empty;
         string findEndpointText = string.Empty;
         string reportEndpointText = string.Empty;
+        string cancelEndpointText = string.Empty;
         string exitEndpointText = $"{ExitEndpoint}\t\t - Завершение работы с ботом.";
 
         var user = await userService.GetUser(update.Message!.From!.Id, ct);
@@ -212,6 +228,9 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
 
             reportEndpointText =
                 $"{ReportEndpoint}\t - Сгенерировать отчет по задачам.\n";
+
+            cancelEndpointText =
+                $"{CancelEndpoint}\t - Отменить создание задачи.\n";
         }
 
         await botClient.SendMessage(update.Message?.Chat, "Для взаимодействия используйте следующие команды:\n" +
@@ -225,22 +244,15 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
             completeEndpointText +
             findEndpointText +
             reportEndpointText +
+            cancelEndpointText +
             exitEndpointText, cancellationToken: ct);
     }
 
-    private static async Task AddTask(
-        ITelegramBotClient botClient, Update update, IToDoService toDoService,
-        IUserService userService, string[] inputParams, CancellationToken ct
-        )
+    private async Task AddTask(ITelegramBotClient botClient, Update update, ReplyMarkup replyMarkup, CancellationToken ct)
     {
-        var newTask = string.Join(" ", inputParams);
-
-        ValidateString(newTask);
-
-        var user = await userService.GetUser(update.Message!.From!.Id, ct);
-
-        await toDoService.Add(user!, newTask, ct);
-        await botClient.SendMessage(update.Message?.Chat, $"Задача \"{newTask}\" добавлена.", cancellationToken: ct);
+        scenarioContext = new(ScenarioType.AddTask);
+        scenarioContext.Data["keyboard"] = replyMarkup;
+        await ProcessScenario(scenarioContext, botClient, update, ct);
     }
 
     private static async Task ShowTasks(ITelegramBotClient botClient, Update update, IToDoService toDoService, IUserService userService, ReplyMarkup replyMarkup, CancellationToken ct)
@@ -367,11 +379,13 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
         }
     }
 
-    private static KeyboardButton[] GetKeyboardButtons()
+    private static async Task<KeyboardButton[]> GetKeyboardButtons(Update update, IUserService userService, CancellationToken ct)
     {
+        var user = await userService.GetUser(update.Message!.From!.Id, ct);
+
         var buttons = new List<KeyboardButton>();
 
-        if (_user is null)
+        if (user is null)
         {
             buttons.Add(new KeyboardButton(_availableCommands[0]));
         }
@@ -385,22 +399,44 @@ internal class UpdateHandler(IUserService userService, IToDoService toDoService,
         return buttons.ToArray();
     }
 
-    private static BotCommand[] GetMenuCommands()
+    private static async Task<BotCommand[]> GetMenuCommands(Update update, IUserService userService, CancellationToken ct)
     {
-        var buttons = new List<BotCommand>();
+        var user = await userService.GetUser(update.Message!.From!.Id, ct);
+
+        var commands = new List<BotCommand>();
         
-        if (_user is null)
+        if (user is null)
         {
-            buttons.Add(new BotCommand { Command = _availableCommands[0].Substring(1), Description = _commandsDescriptions[0] });
+            commands.Add(new BotCommand { Command = _availableCommands[0].Substring(1), Description = _commandsDescriptions[0] });
         }
         else
         {
             for (int i = 1; i < _availableCommands.Length; i++)
             {
-                buttons.Add(new BotCommand { Command = _availableCommands[i].Substring(1), Description = _commandsDescriptions[i] });
+                commands.Add(new BotCommand { Command = _availableCommands[i].Substring(1), Description = _commandsDescriptions[i] });
             }
         }
         
-        return buttons.ToArray();
+        return commands.ToArray();
+    }
+
+    private IScenario GetScenario(ScenarioType scenario)
+    {
+        foreach (var sc in scenarios)
+            if (sc.CanHandle(scenario))
+                return sc;
+
+        throw new ArgumentException($"Данный тип сценария не поддерживается: {scenario}");
+    }
+
+    private async Task ProcessScenario(ScenarioContext context, ITelegramBotClient botClient, Update update, CancellationToken ct)
+    {
+        var scenario = GetScenario(context.CurrentScenario);
+        var result = await scenario.HandleMessageAsync(botClient, context, update, ct);
+
+        if (result.Equals(ScenarioResult.Completed))
+            await contextRepository.ResetContext(update.Message!.From!.Id, ct);
+        else
+            await contextRepository.SetContext(update.Message!.From!.Id, context, ct);
     }
 }

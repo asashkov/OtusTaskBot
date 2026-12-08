@@ -14,6 +14,8 @@ public class ToDoItem
 
     public DateTime? StateChangedAt { get; set; }
 
+    public DateTime Deadline { get; set; }
+
     public ToDoItem(ToDoUser user, string name)
     {
         User = user;

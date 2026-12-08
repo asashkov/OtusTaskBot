@@ -20,7 +20,7 @@ public class ToDoService(IToDoRepository repository, int maxTasksCount, int maxT
         return await repository.GetActiveByUserId(userId, ct);
     }
 
-    public async Task<ToDoItem> Add(ToDoUser user, string name, CancellationToken ct)
+    public async Task<ToDoItem> Add(ToDoUser user, string name, DateTime deadline, CancellationToken ct)
     {
         if (await repository.CountActive(user.UserId, ct) == _maxTasksCount)
             throw new TaskCountLimitException(_maxTasksCount);
@@ -31,7 +31,10 @@ public class ToDoService(IToDoRepository repository, int maxTasksCount, int maxT
         if (await repository.ExistsByName(user.UserId, name, ct))
             throw new DuplicateTaskException(name);
 
-        var newItem = new ToDoItem(user, name);
+        var newItem = new ToDoItem(user, name)
+        {
+            Deadline = deadline
+        };
 
         await repository.Add(newItem, ct);
 
