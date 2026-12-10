@@ -1,6 +1,7 @@
 ﻿using OtusTaskBot.Core.Services;
 using OtusTaskBot.Infrastructure.DataAccess;
 using OtusTaskBot.TelegramBot;
+using OtusTaskBot.TelegramBot.Scenarios;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types.Enums;
@@ -58,7 +59,14 @@ public class Program
             var toDoRepository = new FileToDoRepository(baseDir, itemIndexFilePath);
             var toDoService = new ToDoService(toDoRepository, _maxTasksCount, _maxTaskLength);
             var toDoReportService = new ToDoReportService(toDoRepository);
-            var updateHandler = new UpdateHandler(userService, toDoService, toDoReportService);
+            
+            IEnumerable<IScenario> scenarios = new List<IScenario>
+            {
+                new AddTaskScenario(userService, toDoService)
+            };
+            
+            var scenarioContextRepository = new InMemoryScenarioContextRepository();
+            var updateHandler = new UpdateHandler(userService, toDoService, toDoReportService, scenarios, scenarioContextRepository);
             var receiverOptions = new ReceiverOptions
             {
                 AllowedUpdates = [UpdateType.Message],

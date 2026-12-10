@@ -1,6 +1,6 @@
 ﻿namespace OtusTaskBot.Core.Entities;
 
-enum FileOperationType
+public enum FileOperationType
 {
     ADDITION,
     DELETION
