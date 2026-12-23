@@ -16,6 +16,8 @@ public class ToDoItem
 
     public DateTime Deadline { get; set; }
 
+    public ToDoList? List { get; set; }
+
     public ToDoItem(ToDoUser user, string name)
     {
         User = user;

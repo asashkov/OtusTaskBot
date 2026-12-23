@@ -1,8 +1,10 @@
-﻿namespace OtusTaskBot.TelegramBot.Scenarios;
+﻿using System.Collections.Concurrent;
+
+namespace OtusTaskBot.TelegramBot.Scenarios;
 
 public class InMemoryScenarioContextRepository : IScenarioContextRepository
 {
-    private readonly Dictionary<long, ScenarioContext> _userContext = [];
+    private readonly ConcurrentDictionary<long, ScenarioContext> _userContext = [];
 
     public async Task<ScenarioContext?> GetContext(long userId, CancellationToken ct)
     {
