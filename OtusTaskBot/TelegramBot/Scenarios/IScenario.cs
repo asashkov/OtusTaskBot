@@ -1,5 +1,4 @@
-﻿using OtusTaskBot.Core.Entities;
-using Telegram.Bot;
+﻿using Telegram.Bot;
 using Telegram.Bot.Types;
 
 namespace OtusTaskBot.TelegramBot.Scenarios;

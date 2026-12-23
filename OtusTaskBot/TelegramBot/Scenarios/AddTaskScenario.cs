@@ -1,5 +1,6 @@
 ﻿using OtusTaskBot.Core.Entities;
 using OtusTaskBot.Core.Services;
+using OtusTaskBot.TelegramBot.Dto;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
@@ -39,21 +40,68 @@ internal class AddTaskScenario(IUserService userService, IToDoService toDoServic
             case "Deadline":
                 if (DateTime.TryParseExact(update.Message!.Text!, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var deadline))
                 {
-                    var toDoUser = await userService.GetUser(update.Message!.From!.Id, ct);
-                    var taskName = (string)context.Data["name"];
-                    var replyMarkup = (ReplyMarkup)context.Data["keyboard"];
+                    context.Data["deadline"] = deadline;
 
-                    await toDoService.Add(toDoUser!, taskName, deadline, ct);
-                    await bot.SendMessage(update.Message.Chat, $"Задача успешно добавлена!", replyMarkup: replyMarkup, cancellationToken: ct);
+                    IReadOnlyList<ToDoList> toDoLists = (IReadOnlyList<ToDoList>)context.Data["userToDoLists"];
+                    InlineKeyboardButton[] toDoListButtons = new InlineKeyboardButton[toDoLists.Count];
 
-                    context.CurrentStep = null;
-                    return ScenarioResult.Completed;
+                    foreach (var list in toDoLists)
+                        toDoListButtons.Append(InlineKeyboardButton.WithCallbackData(list.Name, list.Id.ToString()));
+
+                    InlineKeyboardMarkup inlineKeyboard = new(
+                        new[]
+                        {
+                            new[]
+                            {
+                                InlineKeyboardButton.WithCallbackData("❌Без списка", "withoutList"),
+                            },
+                            toDoListButtons
+                        }
+                    );
+
+                    await bot.SendMessage(update.Message?.Chat, "Выберите список:", replyMarkup: inlineKeyboard, cancellationToken: ct);
+
+                    context.CurrentStep = "AddList";
                 }
                 else
                 {
                     await bot.SendMessage(update.Message?.Chat, "Неверный формат даты. Попробуйте еще раз:", replyMarkup: keyboardWithCancelButtonOnly, cancellationToken: ct);
-                    return ScenarioResult.Transition;
                 }
+                
+                return ScenarioResult.Transition;
+            case "AddList":
+                var toDoUser = await userService.GetUser(update.Message!.From!.Id, ct);
+                var taskName = (string)context.Data["name"];
+                var taskDeadline = (DateTime)context.Data["deadline"];
+                var replyMarkup = (ReplyMarkup)context.Data["keyboard"];
+
+                ToDoListCallbackDto callbackDto = ToDoListCallbackDto.FromString(update.CallbackQuery!.Data!);
+
+                switch (callbackDto.Action)
+                {
+                    case "withoutList":
+                        await toDoService.Add(toDoUser!, taskName, taskDeadline, null, ct);
+                        await bot.SendMessage(update.CallbackQuery!.ChatInstance, "Задача успешно добавлена!", replyMarkup: replyMarkup, cancellationToken: ct);
+
+                        break;
+                    default:
+                        var toDoList = ((IReadOnlyList<ToDoList>)context.Data["userToDoLists"])
+                            .Where(list => list.Id.ToString().Equals(callbackDto.ToDoListId)).Single();
+
+                        await toDoService.Add(toDoUser!, taskName, taskDeadline, toDoList, ct);
+                        
+                        await bot.SendMessage(
+                            update.CallbackQuery!.ChatInstance,
+                            $"Задача успешно добавлена в список {toDoList.Name}!",
+                            replyMarkup: replyMarkup,
+                            cancellationToken: ct
+                        );
+
+                        break;
+                }
+
+                context.CurrentStep = null;
+                return ScenarioResult.Completed;
             default:
                 throw new ArgumentException($"Указанный шаг не поддерживается: {context.CurrentStep}");
         }
