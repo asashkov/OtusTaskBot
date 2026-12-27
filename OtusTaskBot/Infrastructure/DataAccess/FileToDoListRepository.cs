@@ -33,24 +33,28 @@ public class FileToDoListRepository(string baseDir, string indexFilePath) : IToD
             using var indexReader = new StreamReader(fs);
             var indexText = await indexReader.ReadToEndAsync(cancellationToken: ct);
 
-            Dictionary<Guid, long> indexData = string.IsNullOrWhiteSpace(indexText)
+            Dictionary<Guid, List<Guid>> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
-                : JsonSerializer.Deserialize<Dictionary<Guid, long>>(indexText, _options)
+                : JsonSerializer.Deserialize<Dictionary<Guid, List<Guid>>>(indexText, _options)
                 ?? [];
 
             if (indexData.Count == 0)
                 return null;
 
-            if (indexData.TryGetValue(id, out long _))
+            foreach (var (key, values) in indexData)
             {
-                await using var fileStream = new FileStream(
-                    Path.Combine(_baseDir!, $"{id}{FileExtension}"),
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read
-                );
+                if (values.Contains(id))
+                {
+                    await using var fileStream = new FileStream(
+                        Path.Combine(_baseDir!, key.ToString(), $"{id}{FileExtension}"),
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read
+                    );
 
-                return await JsonSerializer.DeserializeAsync<ToDoList>(fileStream, _options, ct);
+                    using var fsr = new StreamReader(fileStream);
+                    return await JsonSerializer.DeserializeAsync<ToDoList>(fsr.BaseStream, _options, ct);
+                }
             }
         }
         catch (FileNotFoundException e)
@@ -67,7 +71,7 @@ public class FileToDoListRepository(string baseDir, string indexFilePath) : IToD
     
     public async Task<IReadOnlyList<ToDoList>> GetByUserId(Guid userId, CancellationToken ct)
     {
-        ValueTask<IReadOnlyList<ToDoList>> valueTask = new();
+        List<ToDoList> toDoListItems = [];
 
         try
         {
@@ -83,23 +87,27 @@ public class FileToDoListRepository(string baseDir, string indexFilePath) : IToD
             using var sr = new StreamReader(fs);
             var indexText = await sr.ReadToEndAsync(cancellationToken: ct);
 
-            Dictionary<Guid, long> indexData = string.IsNullOrWhiteSpace(indexText)
+            Dictionary<Guid, List<Guid>> indexData = string.IsNullOrWhiteSpace(indexText)
                 ? []
-                : JsonSerializer.Deserialize<Dictionary<Guid, long>>(indexText, _options)
+                : JsonSerializer.Deserialize<Dictionary<Guid, List<Guid>>>(indexText, _options)
                 ?? [];
 
-            foreach (var (key, value) in indexData)
+            if (indexData.Count == 0)
+                return toDoListItems;
+
+            if (indexData.TryGetValue(userId, out List<Guid> values))
             {
-                if (value!.Equals(userId))
+                foreach (var value in values)
                 {
                     await using var fileStream = new FileStream(
-                        Path.Combine(_baseDir!, $"{key}{FileExtension}"),
+                        Path.Combine(_baseDir!, userId.ToString(), $"{value}{FileExtension}"),
                         FileMode.Open,
                         FileAccess.Read,
                         FileShare.Read
                     );
 
-                    valueTask = JsonSerializer.DeserializeAsync<IReadOnlyList<ToDoList>>(fileStream, _options, ct)!;
+                    ToDoList? toDoList = await JsonSerializer.DeserializeAsync<ToDoList>(fileStream, _options, ct);
+                    toDoListItems.Add(toDoList!);
                 }
             }
         }
@@ -112,16 +120,21 @@ public class FileToDoListRepository(string baseDir, string indexFilePath) : IToD
             Console.WriteLine(e.Message);
         }
 
-        return await valueTask;
+        return toDoListItems;
     }
 
     public async Task Add(ToDoList list, CancellationToken ct)
     {
+        var itemFolder = Path.Combine(_baseDir!, list.User.UserId.ToString());
+
+        if (!Directory.Exists(itemFolder))
+            Directory.CreateDirectory(itemFolder);
+
         try
         {
             await using var fs = new FileStream(
-                Path.Combine(_baseDir!, $"{list.Id}{FileExtension}"),
-                FileMode.OpenOrCreate,
+                Path.Combine(itemFolder, $"{list.Id}{FileExtension}"),
+                FileMode.Create,
                 FileAccess.Write,
                 FileShare.Read,
                 4096,

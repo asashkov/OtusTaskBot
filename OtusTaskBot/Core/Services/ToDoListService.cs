@@ -16,11 +16,7 @@ public class ToDoListService(IToDoListRepository repository, int maxListNameLeng
         if (await repository.ExistsByName(user.UserId, name, ct))
             throw new DuplicateTaskException(name);
 
-        var toDoList = new ToDoList()
-        {
-            User = user,
-            Name = name
-        };
+        var toDoList = new ToDoList(user, name);
 
         await repository.Add(toDoList, ct);
 

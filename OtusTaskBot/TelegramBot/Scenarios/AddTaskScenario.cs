@@ -11,7 +11,7 @@ internal class AddTaskScenario(IUserService userService, IToDoService toDoServic
 {
     public bool CanHandle(ScenarioType scenario)
     {
-        return Enum.IsDefined<ScenarioType>(scenario);
+        return scenario == ScenarioType.AddTask;
     }
 
     public async Task<ScenarioResult> HandleMessageAsync(ITelegramBotClient bot, ScenarioContext context, Update update, CancellationToken ct)
@@ -43,19 +43,26 @@ internal class AddTaskScenario(IUserService userService, IToDoService toDoServic
                     context.Data["deadline"] = deadline;
 
                     IReadOnlyList<ToDoList> toDoLists = (IReadOnlyList<ToDoList>)context.Data["userToDoLists"];
-                    InlineKeyboardButton[] toDoListButtons = new InlineKeyboardButton[toDoLists.Count];
+                    var toDoListButtons = new List<InlineKeyboardButton>();
 
-                    foreach (var list in toDoLists)
-                        toDoListButtons.Append(InlineKeyboardButton.WithCallbackData(list.Name, list.Id.ToString()));
+                    for (int i = 0; i < toDoLists.Count; i++)
+                    {
+                        toDoListButtons.Add(InlineKeyboardButton.WithCallbackData(
+                            $"{toDoLists[i].Name}",
+                            new ToDoListCallbackDto { Action = "withList", ToDoListId = toDoLists[i].Id }.ToString())
+                        );
+                    }
 
                     InlineKeyboardMarkup inlineKeyboard = new(
                         new[]
                         {
+                            toDoListButtons.ToArray(),
                             new[]
                             {
-                                InlineKeyboardButton.WithCallbackData("❌Без списка", "withoutList"),
-                            },
-                            toDoListButtons
+                                InlineKeyboardButton.WithCallbackData(
+                                    "❌Без списка",
+                                    new ToDoListCallbackDto { Action = "withoutList", ToDoListId = null }.ToString())
+                            }
                         }
                     );
 
@@ -70,29 +77,29 @@ internal class AddTaskScenario(IUserService userService, IToDoService toDoServic
                 
                 return ScenarioResult.Transition;
             case "AddList":
-                var toDoUser = await userService.GetUser(update.Message!.From!.Id, ct);
+                var toDoUser = await userService.GetUser(context.UserId, ct);
                 var taskName = (string)context.Data["name"];
                 var taskDeadline = (DateTime)context.Data["deadline"];
                 var replyMarkup = (ReplyMarkup)context.Data["keyboard"];
 
                 ToDoListCallbackDto callbackDto = ToDoListCallbackDto.FromString(update.CallbackQuery!.Data!);
-
+                
                 switch (callbackDto.Action)
                 {
                     case "withoutList":
                         await toDoService.Add(toDoUser!, taskName, taskDeadline, null, ct);
-                        await bot.SendMessage(update.CallbackQuery!.ChatInstance, "Задача успешно добавлена!", replyMarkup: replyMarkup, cancellationToken: ct);
+                        await bot.SendMessage(update.CallbackQuery.Message!.Chat, $"Задача {taskName} успешно добавлена!", replyMarkup: replyMarkup, cancellationToken: ct);
 
                         break;
                     default:
-                        var toDoList = ((IReadOnlyList<ToDoList>)context.Data["userToDoLists"])
-                            .Where(list => list.Id.ToString().Equals(callbackDto.ToDoListId)).Single();
+                        List<ToDoList> toDoLists = (List<ToDoList>)context.Data["userToDoLists"];
+                        var toDoList = toDoLists.Where(list => list.Id.Equals(callbackDto.ToDoListId)).ToList().First();
 
                         await toDoService.Add(toDoUser!, taskName, taskDeadline, toDoList, ct);
                         
                         await bot.SendMessage(
-                            update.CallbackQuery!.ChatInstance,
-                            $"Задача успешно добавлена в список {toDoList.Name}!",
+                            update.CallbackQuery.Message!.Chat,
+                            $"Задача успешно {taskName} добавлена в список {toDoList.Name}!",
                             replyMarkup: replyMarkup,
                             cancellationToken: ct
                         );

@@ -4,7 +4,7 @@ public class ToDoItem
 {
     public Guid Id { get; init; }
 
-    public ToDoUser User { get; set; }
+    public ToDoUser User { get; private set; }
 
     public string Name { get; private set; }
 

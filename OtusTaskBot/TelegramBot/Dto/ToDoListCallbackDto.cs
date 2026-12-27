@@ -21,18 +21,25 @@ public class ToDoListCallbackDto : CallbackDto
         var inputs = input.Split('|');
         var action = inputs[0];
 
-        if (Guid.TryParse(inputs[1], out Guid toDoListId))
+        if (string.IsNullOrEmpty(inputs[1]))
         {
-            return new ToDoListCallbackDto()
+            return new ToDoListCallbackDto
+            {
+                Action = action,
+                ToDoListId = null
+            };
+        }
+
+        if (Guid.TryParse(inputs[1], out var toDoListId))
+        {
+            return new ToDoListCallbackDto
             {
                 Action = action,
                 ToDoListId = toDoListId
             };
         }
-        else
-        {
-            throw new ArgumentException($"Некорректное значение: {inputs[1]}");
-        }
+
+        throw new ArgumentException($"Некорректное значение: {inputs[1]}");
     }
 
     public override string ToString()

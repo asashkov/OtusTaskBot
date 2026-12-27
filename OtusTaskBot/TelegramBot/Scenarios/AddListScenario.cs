@@ -10,7 +10,7 @@ internal class AddListScenario(IUserService userService, IToDoListService toDoLi
 {
     public bool CanHandle(ScenarioType scenario)
     {
-        return Enum.IsDefined<ScenarioType>(scenario);
+        return scenario == ScenarioType.AddList;
     }
 
     public async Task<ScenarioResult> HandleMessageAsync(ITelegramBotClient bot, ScenarioContext context, Update update, CancellationToken ct)
@@ -18,10 +18,17 @@ internal class AddListScenario(IUserService userService, IToDoListService toDoLi
         switch (context.CurrentStep)
         {
             case null:
-                var toDoUser = await userService.GetUser(update.Message!.From!.Id, ct);
+                var toDoUser = await userService.GetUser(update.CallbackQuery!.From!.Id, ct);
                 context.Data["user"] = toDoUser!;
-                context.UserId = update.Message!.From!.Id;
-                await bot.SendMessage(update.CallbackQuery!.ChatInstance, "Введите название списка:", cancellationToken: ct);
+                context.UserId = update.CallbackQuery!.From!.Id;
+                
+                await bot.SendMessage(
+                    update.CallbackQuery.Message!.Chat,
+                    "Введите название списка:",
+                    replyMarkup: new ReplyKeyboardMarkup(new KeyboardButton() { Text = "/cancel" }),
+                    cancellationToken: ct
+                );
+                
                 context.CurrentStep = "Name";
 
                 return ScenarioResult.Transition;
@@ -33,7 +40,8 @@ internal class AddListScenario(IUserService userService, IToDoListService toDoLi
                     await toDoListService.Add((ToDoUser)context.Data["user"], name, ct);
 
                     var replyMarkup = (ReplyMarkup)context.Data["keyboard"];
-                    await bot.SendMessage(update.CallbackQuery!.ChatInstance, $"Задача успешно добавлена!", replyMarkup: replyMarkup, cancellationToken: ct);
+                    await bot.SendMessage(update.Message!.Chat, $"Список {name} успешно добавлен!", replyMarkup: replyMarkup, cancellationToken: ct);
+                    
                     context.CurrentStep = null;
                     return ScenarioResult.Completed;
                 }

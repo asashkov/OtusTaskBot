@@ -1,7 +1,6 @@
 ﻿using OtusTaskBot.Core.DataAccess;
 using OtusTaskBot.Core.Entities;
 using OtusTaskBot.Core.Exceptions;
-using Telegram.Bot.Types;
 
 namespace OtusTaskBot.Core.Services;
 

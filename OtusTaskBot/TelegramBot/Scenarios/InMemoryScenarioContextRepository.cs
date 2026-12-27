@@ -13,11 +13,11 @@ public class InMemoryScenarioContextRepository : IScenarioContextRepository
 
     public async Task SetContext(long userId, ScenarioContext context, CancellationToken ct)
     {
-        _userContext.TryAdd(userId, context);
+        _userContext[userId] = context;
     }
 
     public async Task ResetContext(long userId, CancellationToken ct)
     {
-        _userContext.Clear();
+        _userContext.TryRemove(userId, out _);
     }
 }

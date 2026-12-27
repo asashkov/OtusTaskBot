@@ -145,7 +145,7 @@ internal class UpdateHandler(
                 await AddTask(botClient, update, userService, replyMarkup, ct);
                 break;
             case ShowTasksEndpoint:
-                await ShowTasks(botClient, update, toDoService, userService, replyMarkup, ct);
+                await ShowTasks(botClient, update, toDoListService, userService, ct);
                 break;
             case RemoveTaskEndpoint:
                 await RemoveTask(botClient, update, toDoService, inputParams, ct);
@@ -178,16 +178,6 @@ internal class UpdateHandler(
 
         if (user is not null)
         {
-            scenarioContext = await contextRepository.GetContext(user.TelegramUserId, ct);
-
-            if (scenarioContext is not null
-                && scenarioContext.CurrentScenario != ScenarioType.None
-                && scenarioContext.CurrentStep != null)
-            {
-                await ProcessScenario(scenarioContext, botClient, update, ct);
-                return;
-            }
-
             ToDoListCallbackDto callbackDto = ToDoListCallbackDto.FromString(callbackQuery.Data!);
 
             switch (callbackDto.Action)
@@ -204,9 +194,9 @@ internal class UpdateHandler(
                     }
 
                     await botClient.SendMessage(
-                        update.CallbackQuery.ChatInstance,
-                        tasks.Count > 0 ? $"Список активных задач:{sb}" : "Список задач пуст",
-                        replyMarkup: new ReplyKeyboardRemove(),
+                        update.CallbackQuery.Message!.Chat,
+                        tasks.Count > 0 ? $"Активные задачи в списке:{sb}" : "Активные задачи в списке отсутствуют.",
+                        replyMarkup: replyMarkup,
                         cancellationToken: ct
                     );
                     break;
@@ -214,19 +204,26 @@ internal class UpdateHandler(
                     scenarioContext = new(ScenarioType.AddList);
                     scenarioContext.Data["keyboard"] = replyMarkup;
                     scenarioContext.Data["callbackDto"] = callbackDto;
-
-                    if (scenarioContext is null)
-                        await ProcessScenario(scenarioContext!, botClient, update, ct);
-
+                    
+                    await ProcessScenario(scenarioContext!, botClient, update, ct);
                     break;
                 case "deletelist":
                     scenarioContext = new(ScenarioType.DeleteList);
                     scenarioContext.Data["keyboard"] = replyMarkup;
                     scenarioContext.Data["callbackDto"] = callbackDto;
 
-                    if (scenarioContext is null)
-                        await ProcessScenario(scenarioContext!, botClient, update, ct);
-                    
+                    await ProcessScenario(scenarioContext!, botClient, update, ct);
+                    break;
+                default:
+                    scenarioContext = await contextRepository.GetContext(user.TelegramUserId, ct);
+
+                    if (scenarioContext is not null
+                        && scenarioContext.CurrentScenario != ScenarioType.None
+                        && scenarioContext.CurrentStep != null)
+                    {
+                        await ProcessScenario(scenarioContext, botClient, update, ct);
+                    }
+
                     break;
             }
         }
@@ -291,7 +288,7 @@ internal class UpdateHandler(
                 $"{AddTaskEndpoint}\t - Добавить новую задачу.\n";
 
             showTasksEndpointText =
-                $"{ShowTasksEndpoint}\t - Показать активные задачи.\n";
+                $"{ShowTasksEndpoint}\t - Показать активные задачи или задачи в списках. Можно добавить или удалить список со всеми задачами в нем.\n";
 
             removeEndpointText =
                 $"{RemoveTaskEndpoint}\t - Удалить задачу по ее ID.\n";
@@ -340,20 +337,22 @@ internal class UpdateHandler(
     private static async Task ShowTasks(
         ITelegramBotClient botClient,
         Update update,
-        IToDoService toDoService,
+        IToDoListService toDoListService,
         IUserService userService,
-        ReplyMarkup replyMarkup,
         CancellationToken ct
     )
     {
         var user = await userService.GetUser(update.Message!.From!.Id, ct);
-        var activeTasks = await toDoService.GetActiveByUserId(user!.UserId, ct);
+        var lists = await toDoListService.GetUserLists(user!.UserId, ct);
 
-        InlineKeyboardButton[] tasksButton = new InlineKeyboardButton[activeTasks.Count];
+        var tasksButton = new List<InlineKeyboardButton>();
 
-        for (int i = 0; i < activeTasks.Count; i++)
+        for (int i = 0; i < lists.Count; i++)
         {
-            tasksButton.Append(InlineKeyboardButton.WithCallbackData($"{activeTasks[i].Name}", $"show|{activeTasks[i].Id}"));
+            tasksButton.Add(InlineKeyboardButton.WithCallbackData(
+                $"{lists[i].Name}",
+                new ToDoListCallbackDto { Action = "show", ToDoListId = lists[i].Id }.ToString())
+            );
         }
 
         InlineKeyboardMarkup inlineKeyboard = new(
@@ -361,13 +360,13 @@ internal class UpdateHandler(
             {
                 new[]
                 {
-                    InlineKeyboardButton.WithCallbackData("📌Без списка", "show")
+                    InlineKeyboardButton.WithCallbackData("📌Без списка", new ToDoListCallbackDto { Action = "show", ToDoListId = null }.ToString())
                 },
-                //tasksButton,
+                tasksButton.ToArray(),
                 new[]
                 {
-                    InlineKeyboardButton.WithCallbackData("🆕Добавить", "addlist"),
-                    InlineKeyboardButton.WithCallbackData("❌Удалить", "deletelist")
+                    InlineKeyboardButton.WithCallbackData("🆕Добавить", new ToDoListCallbackDto { Action = "addlist", ToDoListId = null }.ToString()),
+                    InlineKeyboardButton.WithCallbackData("❌Удалить", new ToDoListCallbackDto { Action = "deletelist", ToDoListId = null }.ToString())
                 }
             }
         );
@@ -470,12 +469,7 @@ internal class UpdateHandler(
 
     private static async Task<KeyboardButton[]> GetKeyboardButtons(Update update, IUserService userService, CancellationToken ct)
     {
-        var user = await userService.GetUser(
-            update.Message is not null ?
-            update.Message!.From!.Id :
-            update.CallbackQuery!.From.Id,
-            ct
-        );
+        var user = await userService.GetUser(update.Message?.From?.Id ?? update.CallbackQuery!.From.Id, ct);
 
         var buttons = new List<KeyboardButton>();
 
@@ -495,12 +489,7 @@ internal class UpdateHandler(
 
     private static async Task<BotCommand[]> GetMenuCommands(Update update, IUserService userService, CancellationToken ct)
     {
-        var user = await userService.GetUser(
-            update.Message is not null ?
-            update.Message!.From!.Id :
-            update.CallbackQuery!.From.Id,
-            ct
-        );
+        var user = await userService.GetUser(update.Message?.From?.Id ?? update.CallbackQuery!.From.Id, ct);
 
         var commands = new List<BotCommand>();
         
@@ -534,8 +523,8 @@ internal class UpdateHandler(
         var result = await scenario.HandleMessageAsync(botClient, context, update, ct);
 
         if (result.Equals(ScenarioResult.Completed))
-            await contextRepository.ResetContext(update.Message!.From!.Id, ct);
+            await contextRepository.ResetContext(update.Message?.From?.Id ?? update.CallbackQuery!.From.Id, ct);
         else
-            await contextRepository.SetContext(update.Message!.From!.Id, context, ct);
+            await contextRepository.SetContext(update.Message?.From?.Id ?? update.CallbackQuery!.From.Id, context, ct);
     }
 }
