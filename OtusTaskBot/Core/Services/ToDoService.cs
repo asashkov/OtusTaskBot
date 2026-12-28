@@ -20,7 +20,7 @@ public class ToDoService(IToDoRepository repository, int maxTasksCount, int maxT
         return await repository.GetActiveByUserId(userId, ct);
     }
 
-    public async Task<ToDoItem> Add(ToDoUser user, string name, DateTime deadline, CancellationToken ct)
+    public async Task<ToDoItem> Add(ToDoUser user, string name, DateTime deadline, ToDoList? list, CancellationToken ct)
     {
         if (await repository.CountActive(user.UserId, ct) == _maxTasksCount)
             throw new TaskCountLimitException(_maxTasksCount);
@@ -33,7 +33,8 @@ public class ToDoService(IToDoRepository repository, int maxTasksCount, int maxT
 
         var newItem = new ToDoItem(user, name)
         {
-            Deadline = deadline
+            Deadline = deadline,
+            List = list
         };
 
         await repository.Add(newItem, ct);
@@ -62,5 +63,10 @@ public class ToDoService(IToDoRepository repository, int maxTasksCount, int maxT
     public async Task<IReadOnlyList<ToDoItem>> Find(ToDoUser user, string namePrefix, CancellationToken ct)
     {
         return await repository.Find(user.UserId, toDoItem => toDoItem.Name.StartsWith(namePrefix), ct);
+    }
+
+    public async Task<IReadOnlyList<ToDoItem>> GetByUserIdAndList(Guid userId, Guid? listId, CancellationToken ct)
+    {
+        return await repository.Find(userId, toDoItem => toDoItem.List?.Id == listId, ct);
     }
 }

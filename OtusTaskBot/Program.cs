@@ -1,4 +1,5 @@
-﻿using OtusTaskBot.Core.Services;
+﻿using OtusTaskBot.Core.DataAccess;
+using OtusTaskBot.Core.Services;
 using OtusTaskBot.Infrastructure.DataAccess;
 using OtusTaskBot.TelegramBot;
 using OtusTaskBot.TelegramBot.Scenarios;
@@ -31,7 +32,7 @@ public class Program
 
                 _maxTasksCount = ParseAndValidateInt(Console.ReadLine()!, MinTasksCount, _maxTasksCount);
 
-                Console.WriteLine("Введите максимально допустимую длину задачи: ");
+                Console.WriteLine("Введите максимально допустимую длину названия задачи/списка: ");
 
                 _maxTaskLength = ParseAndValidateInt(Console.ReadLine()!, MinTaskLength, _maxTaskLength);
 
@@ -53,23 +54,32 @@ public class Program
             if (!File.Exists(itemIndexFilePath))
                 await File.Create(itemIndexFilePath).DisposeAsync();
 
+            var itemListIndexFilePath = Path.Combine(baseDir, "itemListIndex.json");
+
+            if (!File.Exists(itemListIndexFilePath))
+                await File.Create(itemListIndexFilePath).DisposeAsync();
+
             using var cts = new CancellationTokenSource();
             var userRepository = new FileUserRepository(baseDir, userIndexFilePath);
             var userService = new UserService(userRepository);
             var toDoRepository = new FileToDoRepository(baseDir, itemIndexFilePath);
             var toDoService = new ToDoService(toDoRepository, _maxTasksCount, _maxTaskLength);
             var toDoReportService = new ToDoReportService(toDoRepository);
+            var scenarioContextRepository = new InMemoryScenarioContextRepository();
+            var toDoListRepository = new FileToDoListRepository(baseDir, itemListIndexFilePath);
+            var toDoListService = new ToDoListService(toDoListRepository, _maxTaskLength);
             
             IEnumerable<IScenario> scenarios = new List<IScenario>
             {
-                new AddTaskScenario(userService, toDoService)
+                new AddTaskScenario(userService, toDoService),
+                new AddListScenario(userService, toDoListService),
+                new DeleteListScenario(userService, toDoListService, toDoService)
             };
-            
-            var scenarioContextRepository = new InMemoryScenarioContextRepository();
-            var updateHandler = new UpdateHandler(userService, toDoService, toDoReportService, scenarios, scenarioContextRepository);
+
+            var updateHandler = new UpdateHandler(userService, toDoService, toDoReportService, scenarios, scenarioContextRepository, toDoListService);
             var receiverOptions = new ReceiverOptions
             {
-                AllowedUpdates = [UpdateType.Message],
+                AllowedUpdates = [UpdateType.Message, UpdateType.CallbackQuery],
                 DropPendingUpdates = true
             };
 

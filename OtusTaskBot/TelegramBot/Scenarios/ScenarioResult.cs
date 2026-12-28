@@ -1,4 +1,4 @@
-﻿namespace OtusTaskBot.Core.Entities;
+﻿namespace OtusTaskBot.TelegramBot.Scenarios;
 
 public enum ScenarioResult
 {

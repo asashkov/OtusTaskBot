@@ -4,7 +4,7 @@ public class ToDoItem
 {
     public Guid Id { get; init; }
 
-    public ToDoUser User { get; set; }
+    public ToDoUser User { get; private set; }
 
     public string Name { get; private set; }
 
@@ -15,6 +15,8 @@ public class ToDoItem
     public DateTime? StateChangedAt { get; set; }
 
     public DateTime Deadline { get; set; }
+
+    public ToDoList? List { get; set; }
 
     public ToDoItem(ToDoUser user, string name)
     {

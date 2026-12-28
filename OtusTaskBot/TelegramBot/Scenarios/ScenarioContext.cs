@@ -1,6 +1,4 @@
-﻿using OtusTaskBot.Core.Entities;
-
-namespace OtusTaskBot.TelegramBot.Scenarios;
+﻿namespace OtusTaskBot.TelegramBot.Scenarios;
 
 public class ScenarioContext(ScenarioType scenario)
 {
